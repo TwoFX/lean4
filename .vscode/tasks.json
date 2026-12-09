@@ -38,6 +38,29 @@
 				"kind": "test",
 				"isDefault": true
 			}
+		},
+		{
+			"label": "Create elab test",
+			"type": "shell",
+			"command": "touch \"tests/elab/$FILENAME.lean\" && code -r \"tests/elab/$FILENAME.lean\"",
+			"options": {
+				"cwd": "${workspaceFolder}",
+				"env": {
+					"FILENAME": "${input:filename}"
+				}
+			},
+			"problemMatcher": [],
+			"presentation": {
+				"reveal": "silent",
+				"close": true
+			}
+		}
+	],
+	"inputs": [
+		{
+			"id": "filename",
+			"type": "promptString",
+			"description": "Enter filename"
 		}
 	]
 }
