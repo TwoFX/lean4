@@ -12,6 +12,8 @@ Each case runs in a child `lean --run` process whose `main` returns 7:
   the loop thread then resolves the promise of a second timer, which runs a task.
 * `waiter`: the continuation never returns, and a task waits for a timer that stays pending.
 * `busy`: the continuation never returns, and a task keeps starting other tasks.
+* `stdin`: the continuation blocks reading standard input, whose lock `exit()` would wait for. What
+  `main` printed must still arrive.
 
 A child that has not exited after 15 s is killed.
 -/
@@ -54,10 +56,19 @@ def main : List String → IO UInt32
         IO.sleep 1
     blockLoop none
     return 7
+  | ["stdin"] => do
+    let started ← IO.Promise.new
+    let fired ← (← Timer.mk 10 false).nextResult
+    discard <| IO.mapTask (sync := true) (t := fired.result?) fun _ => do
+      started.resolve ()
+      discard <| (← IO.getStdin).getLine
+    discard <| IO.wait started.result?
+    IO.print "printed"
+    return 7
   | args => throw <| .userError s!"unknown arguments {args}"
 "#
 
-def waitBounded (mode : String) (proc : IO.Process.Child {}) : IO String := do
+def waitBounded (mode : String) (proc : IO.Process.Child cfg) : IO String := do
   let start ← IO.monoMsNow
   repeat
     if let some code ← proc.tryWait then
@@ -74,9 +85,11 @@ def waitBounded (mode : String) (proc : IO.Process.Child {}) : IO String := do
     let file := dir / "child.lean"
     IO.FS.writeFile file childSource
     let lean := (← IO.appPath).toString
-    let modes := #["resumes", "waiter", "busy"]
-    let procs ← modes.mapM fun mode =>
-      IO.Process.spawn { cmd := lean, args := #["--run", file.toString, mode] }
-    let results ← (modes.zip procs).mapM fun (mode, proc) => waitBounded mode proc
-    unless results == modes.map (s!"{·}: exit code 7") do
+    let modes := #["resumes", "waiter", "busy", "stdin"]
+    -- Standard input stays open, so that a read of it never returns.
+    let procs : Array (IO.Process.Child { stdin := .piped, stdout := .piped }) ← modes.mapM fun mode =>
+      IO.Process.spawn { cmd := lean, args := #["--run", file.toString, mode], stdin := .piped, stdout := .piped }
+    let results ← (modes.zip procs).mapM fun (mode, proc) => do
+      return s!"{← waitBounded mode proc}, output {repr (← proc.stdout.readToEnd)}"
+    unless results == modes.map (fun mode => s!"{mode}: exit code 7, output {repr (if mode == "stdin" then "printed" else "")}") do
       throw <| IO.userError (", ".intercalate results.toList)

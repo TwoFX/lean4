@@ -1753,7 +1753,10 @@ static inline lean_obj_res lean_thunk_get_own(b_lean_obj_arg t) {
 LEAN_EXPORT void lean_init_task_manager(void);
 LEAN_EXPORT void lean_init_task_manager_using(unsigned num_workers);
 LEAN_EXPORT void lean_finalize_task_manager(void);
-LEAN_EXPORT void lean_finalize_for_exit(void);
+/* Call last before `main` returns `code`, after `lean_finalize_task_manager`: makes libuv safe for
+   `exit()`. If `exit()` must not run because threads of the program are still running, ends the
+   process with `code` instead. */
+LEAN_EXPORT void lean_finalize_for_exit_with_code(int code);
 
 /* All priorities above `Task.Priority.max` mean the same; `UINT_MAX` is reserved for synchronous tasks. */
 static inline unsigned lean_task_prio_of_nat(lean_obj_arg prio) {

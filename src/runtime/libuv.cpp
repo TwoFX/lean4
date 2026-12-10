@@ -85,6 +85,9 @@ struct uv_stop_state {
     event_loop::deadline m_flush_until = event_loop::deadline::min();
     // `IO.Process.exit` was called, so the process ends without a finalization.
     bool m_exit_started = false;
+    // The last `lean_uv_stop` could not join the loop thread, so callbacks and the tasks they resolve
+    // may still run: `exit()` must not.
+    bool m_loop_thread_kept = false;
 
     // Called with `m_mutex` held.
     void extend_flush(uint32_t grace_period_ms) {
@@ -134,8 +137,8 @@ static void wait_for_writes() {
 }
 
 // One pass of `lean_uv_stop`: takes what it cancels. Returns false without the loop lock, which
-// `lean_finalize_for_exit` or a blocked continuation keeps. Takes nothing once an `IO.Process.exit`
-// has started, which sets its flag before it takes the loop lock.
+// `lean_finalize_for_exit_with_code` or a blocked continuation keeps. Takes nothing once an
+// `IO.Process.exit` has started, which sets its flag before it takes the loop lock.
 static bool finalize_pass(uv_finalize_batch & batch) {
     {
         event_loop_guard guard(flush_until() + std::chrono::seconds(1));
@@ -168,6 +171,16 @@ static bool finalize_pass(uv_finalize_batch & batch) {
     return false;
 }
 
+static void set_loop_thread_kept(bool kept) {
+    std::lock_guard<std::mutex> lock(g_uv_stop.m_mutex);
+    g_uv_stop.m_loop_thread_kept = kept;
+}
+
+static bool loop_thread_kept() {
+    std::lock_guard<std::mutex> lock(g_uv_stop.m_mutex);
+    return g_uv_stop.m_loop_thread_kept;
+}
+
 extern "C" LEAN_EXPORT bool lean_uv_stop() {
     if (global_ev.m_loop == nullptr) return true;
     {
@@ -183,7 +196,10 @@ extern "C" LEAN_EXPORT bool lean_uv_stop() {
 
     // First everything that sends nothing, except child waits.
     batch.m_keep_flushable = true;
-    if (!finalize_pass(batch)) return false;
+    if (!finalize_pass(batch)) {
+        set_loop_thread_kept(true);
+        return false;
+    }
 
     wait_for_writes();
 
@@ -191,9 +207,13 @@ extern "C" LEAN_EXPORT bool lean_uv_stop() {
     // what was reported cancelled. A queued UDP send is only settled: libuv cannot cancel it without
     // closing the socket.
     batch.m_keep_flushable = false;
-    if (!finalize_pass(batch)) return false;
+    if (!finalize_pass(batch)) {
+        set_loop_thread_kept(true);
+        return false;
+    }
 
     global_ev.stop();
+    set_loop_thread_kept(false);
     for (owned_ref & promise : batch.m_promises) {
         lean_promise_resolve(mk_except_err(lean_decode_uv_error(LEAN_UV_ESTOPPED, nullptr)), promise.get());
     }
@@ -251,16 +271,23 @@ extern "C" LEAN_EXPORT bool lean_uv_stop_for_exit(uint32_t grace_period_ms) {
     return true;
 }
 
-extern "C" LEAN_EXPORT void lean_finalize_for_exit() {
-    if (global_ev.m_loop == nullptr) return;
+// Returns whether `exit()` may run.
+static bool finalize_for_exit() {
+    if (global_ev.m_loop == nullptr) return true;
     // `lean_finalize_task_manager` has joined the loop thread, so the lock is free unless a blocked
     // continuation kept that thread, or a thread outside the task manager is inside libuv.
     if (global_ev.stop_for_exit(std::chrono::steady_clock::now() + std::chrono::seconds(1))) {
         close_sockets_for_exit();
-        return;
+        // A kept loop thread that let go of the lock since still leaves the task manager running.
+        return !loop_thread_kept();
     }
     // Leaves the end of the process to the `IO.Process.exit` of another thread.
     while (exit_started()) std::this_thread::sleep_for(std::chrono::hours(1));
+    return false;
+}
+
+extern "C" LEAN_EXPORT void lean_finalize_for_exit_with_code(int code) {
+    if (!finalize_for_exit()) exit_without_finalization(code);
 }
 
 // How long `lean_uv_free_closed` waits for close callbacks.
@@ -312,7 +339,7 @@ extern "C" LEAN_EXPORT char ** lean_setup_args(int argc, char ** argv) {
 extern "C" LEAN_EXPORT bool lean_uv_stop() { return true; }
 extern "C" LEAN_EXPORT bool lean_uv_stop_for_exit(uint32_t) { return true; }
 extern "C" LEAN_EXPORT void lean_uv_free_closed() {}
-extern "C" LEAN_EXPORT void lean_finalize_for_exit() {}
+extern "C" LEAN_EXPORT void lean_finalize_for_exit_with_code(int) {}
 extern "C" LEAN_EXPORT void lean_uv_restart() {}
 
 #endif

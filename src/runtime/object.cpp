@@ -95,10 +95,7 @@ FILE * g_saved_stderr = stderr;
 extern "C" LEAN_EXPORT void lean_internal_panic(char const * msg) {
     fprintf(g_saved_stderr, "INTERNAL PANIC: %s\n", msg);
     abort_on_panic();
-    // Not `exit()`: it runs libuv's destructor alongside threads that may be inside libuv.
-    fflush(stdout);
-    fflush(stderr);
-    std::_Exit(1);
+    exit_without_finalization(1);
 }
 
 extern "C" LEAN_EXPORT void lean_internal_panic_out_of_memory() {
