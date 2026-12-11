@@ -263,34 +263,38 @@ This definition is part of the implementation of the `LT (Option α)` instance. 
 can be used with heterogeneous relations, it is sometimes useful on its own.
 
 Examples:
- * `Option.lt (fun n k : Nat => n < k) none none = False`
- * `Option.lt (fun n k : Nat => n < k) none (some 3) = True`
- * `Option.lt (fun n k : Nat => n < k) (some 3) none = False`
- * `Option.lt (fun n k : Nat => n < k) (some 4) (some 5) = True`
- * `Option.lt (fun n k : Nat => n < k) (some 4) (some 4) = False`
+ * `Option.LT (fun n k : Nat => n < k) none none = False`
+ * `Option.LT (fun n k : Nat => n < k) none (some 3) = True`
+ * `Option.LT (fun n k : Nat => n < k) (some 3) none = False`
+ * `Option.LT (fun n k : Nat => n < k) (some 4) (some 5) = True`
+ * `Option.LT (fun n k : Nat => n < k) (some 4) (some 4) = False`
 -/
-@[inline] protected def lt (r : α → β → Prop) : Option α → Option β → Prop
+@[inline] protected def LT (r : α → β → Prop) : Option α → Option β → Prop
   | none,   some _ => True
   | some x, some y => r x y
   | _,      _      => False
 
-@[inline] protected def le (r : α → β → Prop) : Option α → Option β → Prop
+@[inline] protected def LE (r : α → β → Prop) : Option α → Option β → Prop
   | none,   some _ => True
   | none,   none   => True
   | some _, none   => False
   | some x, some y => r x y
 
-instance (r : α → β → Prop) [s : DecidableRel r] : DecidableRel (Option.lt r)
+instance (r : α → β → Prop) [s : DecidableRel r] : DecidableRel (Option.LT r)
   | none,   some _ => isTrue  trivial
   | some x, some y => s x y
   | some _, none   => isFalse not_false
   | none,   none   => isFalse not_false
 
-instance (r : α → β → Prop) [s : DecidableRel r] : DecidableRel (Option.le r)
+instance (r : α → β → Prop) [s : DecidableRel r] : DecidableRel (Option.LE r)
   | none,   some _ => isTrue trivial
   | some x, some y => s x y
   | some _, none   => isFalse not_false
   | none,   none   => isTrue trivial
+
+@[deprecated Option.LT (since := "2026-12-11")] protected abbrev lt := @Option.LT
+
+@[deprecated Option.LE (since := "2026-12-11")] protected abbrev le := @Option.LE
 
 namespace SomeLtNone
 
@@ -301,15 +305,15 @@ It can be understood as adding a distinguished greatest element, represented by 
 and `β`.
 
 Caution: Given `LT α`, `Option.SomeLtNone.lt LT.lt` differs from the `LT (Option α)` instance,
-which is implemented by `Option.lt Lt.lt`.
+which is implemented by `Option.LT Lt.lt`.
 
 Examples:
- * `Option.lt (fun n k : Nat => n < k) none none = False`
- * `Option.lt (fun n k : Nat => n < k) none (some 3) = False`
- * `Option.lt (fun n k : Nat => n < k) (some 3) none = True`
- * `Option.lt (fun n k : Nat => n < k) (some 4) (some 5) = True`
- * `Option.le (fun n k : Nat => n < k) (some 5) (some 4) = False`
- * `Option.lt (fun n k : Nat => n < k) (some 4) (some 4) = False`
+ * `Option.LT (fun n k : Nat => n < k) none none = False`
+ * `Option.LT (fun n k : Nat => n < k) none (some 3) = False`
+ * `Option.LT (fun n k : Nat => n < k) (some 3) none = True`
+ * `Option.LT (fun n k : Nat => n < k) (some 4) (some 5) = True`
+ * `Option.LE (fun n k : Nat => n < k) (some 5) (some 4) = False`
+ * `Option.LT (fun n k : Nat => n < k) (some 4) (some 4) = False`
 -/
 def lt {α} (r : α → β → Prop) : Option α → Option β → Prop
   | none, _ => False
@@ -323,15 +327,15 @@ It can be understood as adding a distinguished greatest element, represented by 
 and `β`.
 
 Caution: Given `LE α`, `Option.SomeLtNone.le LE.le` differs from the `LE (Option α)` instance,
-which is implemented by `Option.le LE.le`.
+which is implemented by `Option.LE LE.le`.
 
 Examples:
- * `Option.le (fun n k : Nat => n < k) none none = True`
- * `Option.le (fun n k : Nat => n < k) none (some 3) = False`
- * `Option.le (fun n k : Nat => n < k) (some 3) none = True`
- * `Option.le (fun n k : Nat => n < k) (some 4) (some 5) = True`
- * `Option.le (fun n k : Nat => n < k) (some 5) (some 4) = False`
- * `Option.le (fun n k : Nat => n < k) (some 4) (some 4) = True`
+ * `Option.LE (fun n k : Nat => n < k) none none = True`
+ * `Option.LE (fun n k : Nat => n < k) none (some 3) = False`
+ * `Option.LE (fun n k : Nat => n < k) (some 3) none = True`
+ * `Option.LE (fun n k : Nat => n < k) (some 4) (some 5) = True`
+ * `Option.LE (fun n k : Nat => n < k) (some 5) (some 4) = False`
+ * `Option.LE (fun n k : Nat => n < k) (some 4) (some 4) = True`
 -/
 def le {α} (r : α → β → Prop) : Option α → Option β → Prop
   | none, none => True
@@ -567,10 +571,10 @@ instance [Max α] : Max (Option α) where max := Option.max
 end Option
 
 instance [LT α] : LT (Option α) where
-  lt := Option.lt (· < ·)
+  lt := Option.LT (· < ·)
 
 instance [LE α] : LE (Option α) where
-  le := Option.le (· ≤ ·)
+  le := Option.LE (· ≤ ·)
 
 @[always_inline]
 instance : Functor Option where
